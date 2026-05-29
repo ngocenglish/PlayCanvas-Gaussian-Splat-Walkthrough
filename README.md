@@ -38,17 +38,18 @@ src/
 ├── App.jsx           # Main application (all logic)
 └── styles.css        # UI styles
 public/
-├── scene.ply         # Gaussian splat file (PLY format)
-└── scene.sog         # Gaussian splat file (SOG format)
+├── scene.sog         # Gaussian splat file (SOG format) - Production
+└── scene.ply         # Gaussian splat file (PLY format) - Backup/Debug
 ```
+
+> **Format Recommendation:** Use `.sog` for production (smaller file size, faster loading). Keep `.ply` as backup for debugging if needed.
 
 ## Features
 
 ### Gaussian Splat Rendering
-- Supports both `.ply` and `.sog` formats
+- Supports both `.sog` (production) and `.ply` (backup) formats
 - Automatic format detection and fallback
 - Configurable rotation for view correction
-- Debug marker at estimated splat center
 
 ### Player Controller (built-in)
 Settings are in `setupFPSController()` function in `App.jsx`:
@@ -188,6 +189,9 @@ splat.setEulerAngles(90, 0, 0);   // Try different values
 
 ## Dependencies
 
-- `playcanvas` - 3D rendering engine
-- `react` - UI framework
-- `vite` - Build tool
+- `playcanvas` - 3D rendering engine (v1.74.x - stable for gsplat)
+- `@playcanvas/react` - React bindings for PlayCanvas (v0.11.x)
+- `react` - UI framework (v18.x)
+- `vite` - Build tool (v5.x)
+
+> **Note:** PlayCanvas 2.x có known issue với Vite dev worker (`__publicField` error). Dùng 1.74.x để stability tốt nhất.

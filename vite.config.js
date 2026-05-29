@@ -1,14 +1,31 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
+import path from 'path';
 
 export default defineConfig({
-  plugins: [react()],
-  assetsInclude: ['**/*.sog', '**/*.ply'],
+  plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
-    host: true
+    host: true,
+    mimeTypes: {
+      '.sog': 'application/octet-stream',
+    },
   },
   build: {
-    target: 'esnext'
-  }
+    target: 'es2022',
+    commonjsOptions: {
+      transformMixedEsModules: true,
+    },
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          playcanvas: ['playcanvas'],
+        },
+      },
+    },
+  },
+  optimizeDeps: {
+    include: ['playcanvas'],
+  },
 });

@@ -5,65 +5,81 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import * as pc from "playcanvas";
+import type { Application, Entity, Asset, Vec3, Quat, Color } from "playcanvas";
 
-import "./styles.css";
 import { TouchControls } from "./TouchControls";
 
-let app = null;
-let playerEntity = null;
-let cameraEntity = null;
-let controllerState = null;
-let splatAsset = null;
-let splatEntityGlobal = null;
-let splatCenterEstimate = new pc.Vec3(0, 0, 0);
-let touchControls = null;
+let app: Application | null = null;
+let playerEntity: Entity | null = null;
+let cameraEntity: Entity | null = null;
+let controllerState: ControllerState | null = null;
+let splatAsset: Asset | null = null;
+let splatEntityGlobal: Entity | null = null;
+let splatCenterEstimate: pc.Vec3 = new pc.Vec3(0, 0, 0);
+let touchControls: TouchControls | null = null;
 
-// Try multiple strategies to estimate the splat's geometric center.
-function estimateSplatCenter(asset, entity) {
+interface ControllerState {
+  forward: boolean;
+  backward: boolean;
+  left: boolean;
+  right: boolean;
+  sprint: boolean;
+  yaw: number;
+  pitch: number;
+  velocity: pc.Vec3;
+  position: pc.Vec3;
+  isGrounded: boolean;
+  canJump: boolean;
+  touchForward: number;
+  touchRight: number;
+}
+
+interface EventHandlers {
+  keydown: ((e: pc.KeyboardEvent) => void) | null;
+  keyup: ((e: pc.KeyboardEvent) => void) | null;
+  mousedown: (() => void) | null;
+  mousemove: ((e: pc.MouseEvent) => void) | null;
+  update: ((dt: number) => void) | null;
+}
+
+function estimateSplatCenter(asset: Asset | null, entity: Entity | null): pc.Vec3 {
   try {
-    const res = asset && asset.resource;
+    const res = asset?.resource as Record<string, unknown> | undefined;
 
-    // 1) Common AABB layout: { aabb: { min: {x,y,z}, max: {x,y,z} } }
-    if (res && res.aabb && res.aabb.min && res.aabb.max) {
-      const min = res.aabb.min;
-      const max = res.aabb.max;
-      console.log("estimateSplatCenter: using resource.aabb");
-      const center = new pc.Vec3(
-        (min.x + max.x) / 2,
-        (min.y + max.y) / 2,
-        (min.z + max.z) / 2
-      );
-      splatCenterEstimate.copy(center);
-      return center;
+    if (res?.aabb && typeof res.aabb === 'object') {
+      const aabb = res.aabb as { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } };
+      if (aabb.min && aabb.max) {
+        console.log("estimateSplatCenter: using resource.aabb");
+        const center = new pc.Vec3(
+          (aabb.min.x + aabb.max.x) / 2,
+          (aabb.min.y + aabb.max.y) / 2,
+          (aabb.min.z + aabb.max.z) / 2
+        );
+        splatCenterEstimate.copy(center);
+        return center;
+      }
     }
 
-    // 2) Alternate boundingBox naming
-    if (res && res.boundingBox && res.boundingBox.min && res.boundingBox.max) {
-      const min = res.boundingBox.min;
-      const max = res.boundingBox.max;
-      console.log("estimateSplatCenter: using resource.boundingBox");
-      const center = new pc.Vec3(
-        (min.x + max.x) / 2,
-        (min.y + max.y) / 2,
-        (min.z + max.z) / 2
-      );
-      splatCenterEstimate.copy(center);
-      return center;
+    if (res?.boundingBox && typeof res.boundingBox === 'object') {
+      const bb = res.boundingBox as { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } };
+      if (bb.min && bb.max) {
+        console.log("estimateSplatCenter: using resource.boundingBox");
+        const center = new pc.Vec3(
+          (bb.min.x + bb.max.x) / 2,
+          (bb.min.y + bb.max.y) / 2,
+          (bb.min.z + bb.max.z) / 2
+        );
+        splatCenterEstimate.copy(center);
+        return center;
+      }
     }
 
-    // 3) If raw positions are present (flat Float32Array style), compute min/max
-    if (res && res.positions && res.positions.length >= 3) {
-      const pos = res.positions;
-      let minx = Infinity,
-        miny = Infinity,
-        minz = Infinity;
-      let maxx = -Infinity,
-        maxy = -Infinity,
-        maxz = -Infinity;
+    if (res?.positions && Array.isArray(res.positions) && (res.positions as number[]).length >= 3) {
+      const pos = res.positions as number[];
+      let minx = Infinity, miny = Infinity, minz = Infinity;
+      let maxx = -Infinity, maxy = -Infinity, maxz = -Infinity;
       for (let i = 0; i < pos.length; i += 3) {
-        const x = pos[i],
-          y = pos[i + 1],
-          z = pos[i + 2];
+        const x = pos[i], y = pos[i + 1], z = pos[i + 2];
         if (x < minx) minx = x;
         if (y < miny) miny = y;
         if (z < minz) minz = z;
@@ -80,62 +96,28 @@ function estimateSplatCenter(asset, entity) {
       splatCenterEstimate.copy(center);
       return center;
     }
-
-    // 4) Check gsplat component exposed bounds (if present on entity)
-    if (entity && entity.gsplat && entity.gsplat.bounds) {
-      const b = entity.gsplat.bounds;
-      if (b.min && b.max) {
-        console.log("estimateSplatCenter: using entity.gsplat.bounds");
-        const center = new pc.Vec3(
-          (b.min.x + b.max.x) / 2,
-          (b.min.y + b.max.y) / 2,
-          (b.min.z + b.max.z) / 2
-        );
-        splatCenterEstimate.copy(center);
-        return center;
-      }
-    }
-
-    // 5) Try meshInstance bounding box
-    if (
-      entity &&
-      entity.render &&
-      entity.render.meshInstances &&
-      entity.render.meshInstances.length > 0
-    ) {
-      const meshInstance = entity.render.meshInstances[0];
-      if (meshInstance.aabb) {
-        const aabb = meshInstance.aabb;
-        console.log("estimateSplatCenter: using meshInstance.aabb");
-        const center = new pc.Vec3(aabb.center.x, aabb.center.y, aabb.center.z);
-        splatCenterEstimate.copy(center);
-        return center;
-      }
-    }
   } catch (e) {
     console.warn("estimateSplatCenter error:", e);
   }
 
-  // Fallback: world position of the entity (may be 0,0,0)
   console.log("estimateSplatCenter: falling back to entity position");
   const fallback = entity ? entity.getPosition().clone() : new pc.Vec3(0, 0, 0);
   splatCenterEstimate.copy(fallback);
   return fallback;
 }
 
-export default function App() {
+function App() {
   const [started, setStarted] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
   const [ready, setReady] = useState(false);
   const [text, setText] = useState("Click to Start");
   const [progress, setProgress] = useState(0);
   const [isMobile, setIsMobile] = useState(false);
-  const canvasRef = useRef(null);
-  const hudRef = useRef({ pos: { x: 0, y: 0, z: 0 }, grounded: true });
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const hudRef = useRef({ pos: new pc.Vec3(0, 0, 0), grounded: true });
   const initializedRef = useRef(false);
-  const touchControlsRef = useRef(null);
+  const touchControlsRef = useRef<TouchControls | null>(null);
 
-  // Detect mobile device
   useEffect(() => {
     const mobile =
       /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
@@ -149,14 +131,12 @@ export default function App() {
     }
   }, []);
 
-  // Pointer lock listener
   useEffect(() => {
     const handler = () => setIsLocked(!!document.pointerLockElement);
     document.addEventListener("pointerlockchange", handler);
     return () => document.removeEventListener("pointerlockchange", handler);
   }, []);
 
-  // Initialize PlayCanvas when canvas is ready
   useEffect(() => {
     if (started && canvasRef.current && !initializedRef.current) {
       initializedRef.current = true;
@@ -164,27 +144,22 @@ export default function App() {
     }
   }, [started]);
 
-  // Initialize touch controls after app starts
   useEffect(() => {
     if (ready && canvasRef.current && !touchControlsRef.current) {
       initTouchControls();
     }
   }, [ready]);
 
-  // Cleanup on unmount
   useEffect(() => {
     return () => {
-      // Cleanup touch controls
       if (touchControls) {
         touchControls.destroy();
         touchControls = null;
       }
       
-      // Cleanup PlayCanvas app
       if (app) {
-        // Cleanup FPS controller event handlers
         if (app._fpsControllerHandlers) {
-          const handlers = app._fpsControllerHandlers;
+          const handlers = app._fpsControllerHandlers as EventHandlers;
           if (handlers.keydown) app.keyboard.off("keydown", handlers.keydown);
           if (handlers.keyup) app.keyboard.off("keyup", handlers.keyup);
           if (handlers.mousedown) app.mouse.off("mousedown", handlers.mousedown);
@@ -193,20 +168,17 @@ export default function App() {
             app.off("update", handlers.update);
             app.mouse.off("update", handlers.update);
           }
-          delete app._fpsControllerHandlers;
+          delete (app as unknown as Record<string, unknown>)._fpsControllerHandlers;
         }
         
-        // Destroy all entities
         if (app.root) {
           app.root.destroy();
         }
         
-        // Destroy the app
         app.destroy();
         app = null;
       }
       
-      // Cleanup global refs
       playerEntity = null;
       cameraEntity = null;
       controllerState = null;
@@ -226,13 +198,11 @@ export default function App() {
     touchControls.createUI();
     touchControlsRef.current = touchControls;
 
-    // Request landscape orientation on mobile
     touchControls.requestLandscape();
 
-    // Setup touch callbacks
     touchControls.onJoystickMove = (output) => {
       if (controllerState) {
-        controllerState.touchForward = -output.y;
+        controllerState.touchForward = output.y;
         controllerState.touchRight = output.x;
       }
     };
@@ -240,7 +210,7 @@ export default function App() {
     touchControls.onLook = (delta) => {
       if (controllerState && cameraEntity) {
         controllerState.yaw -= delta.x;
-        controllerState.pitch -= delta.y; // Inverted for natural FPS feel
+        controllerState.pitch -= delta.y;
         controllerState.pitch = Math.max(
           -89,
           Math.min(89, controllerState.pitch)
@@ -270,13 +240,11 @@ export default function App() {
         controllerState.isGrounded = false;
         controllerState.canJump = false;
       } else if (!pressed) {
-        controllerState.canJump = true;
+        controllerState!.canJump = true;
       }
     };
 
-    // Show touch controls
     touchControls.show();
-
     console.log("[App] Touch controls initialized");
   };
 
@@ -289,7 +257,7 @@ export default function App() {
     try {
       app = new pc.Application(canvas, {
         mouse: new pc.Mouse(canvas),
-        keyboard: new pc.Keyboard(window),
+        keyboard: new pc.Keyboard(window as unknown as HTMLElement),
         graphicsDeviceOptions: {
           antialias: true,
           alpha: false,
@@ -301,13 +269,6 @@ export default function App() {
       app.setCanvasFillMode(pc.FILLMODE_FILL_WINDOW);
       app.setCanvasResolution(pc.RESOLUTION_AUTO);
 
-      // Scene settings for Gaussian Splats
-      app.scene.gammaCorrection = pc.GAMMA_SRGB;
-      app.scene.toneMapping = pc.TONEMAP_FILMIC;
-      app.scene.exposure = 1.0;
-      app.scene.ambientLight = new pc.Color(0, 0, 0);
-
-      // Register GSplatHandler so PlayCanvas can load .ply/.sog splat files
       app.loader.addHandler("gsplat", new pc.GSplatHandler(app));
 
       setText("Setting up...");
@@ -322,7 +283,7 @@ export default function App() {
       }, 100);
     } catch (error) {
       console.error("Init error:", error);
-      setText("Error: " + error.message);
+      setText("Error: " + (error as Error).message);
     }
   };
 
@@ -381,8 +342,7 @@ export default function App() {
       sensitivity = 0.15,
       playerHeight = 0.5;
 
-    // Store event handler references for cleanup
-    const eventHandlers = {
+    const eventHandlers: EventHandlers = {
       keydown: null,
       keyup: null,
       mousedown: null,
@@ -390,55 +350,50 @@ export default function App() {
       update: null
     };
 
-    // Delta time tracking
     let lastTime = performance.now();
 
-    // Ground detection using raycast
-    const checkGrounded = () => {
-      const start = controllerState.position.clone();
+    const checkGrounded = (): boolean => {
+      const start = controllerState!.position.clone();
       const end = start.clone();
       end.y -= playerHeight + 0.2;
 
       try {
-        if (app.systems.rigidbody && app.systems.rigidbody.raycastFirst) {
-          const result = app.systems.rigidbody.raycastFirst(start, end);
+        if (app!.systems.rigidbody && app!.systems.rigidbody.raycastFirst) {
+          const result = app!.systems.rigidbody.raycastFirst(start, end);
           return result !== null && result.entity;
         }
-      } catch (e) {
-        // Fallback if rigidbody raycast fails
+      } catch {
+        // Fallback
       }
 
-      return controllerState.position.y <= playerHeight + 0.1;
+      return controllerState!.position.y <= playerHeight + 0.1;
     };
 
-    // Teleport to a specific position
-    const teleportTo = (pos) => {
-      playerEntity.setPosition(pos);
-      controllerState.position.copy(pos);
-      controllerState.velocity.set(0, 0, 0);
-      controllerState.isGrounded = false;
-      controllerState.yaw = 0;
-      controllerState.pitch = 0;
+    const teleportTo = (pos: pc.Vec3) => {
+      playerEntity!.setPosition(pos);
+      controllerState!.position.copy(pos);
+      controllerState!.velocity.set(0, 0, 0);
+      controllerState!.isGrounded = false;
+      controllerState!.yaw = 0;
+      controllerState!.pitch = 0;
       hudRef.current = { pos: pos.clone(), grounded: false };
     };
 
-    // Key down handler
     eventHandlers.keydown = (e) => {
-      if (e.key === pc.KEY_W) controllerState.forward = true;
-      if (e.key === pc.KEY_S) controllerState.backward = true;
-      if (e.key === pc.KEY_A) controllerState.left = true;
-      if (e.key === pc.KEY_D) controllerState.right = true;
-      if (e.key === pc.KEY_SHIFT) controllerState.sprint = true;
+      if (e.key === pc.KEY_W) controllerState!.forward = true;
+      if (e.key === pc.KEY_S) controllerState!.backward = true;
+      if (e.key === pc.KEY_A) controllerState!.left = true;
+      if (e.key === pc.KEY_D) controllerState!.right = true;
+      if (e.key === pc.KEY_SHIFT) controllerState!.sprint = true;
       if (
         e.key === pc.KEY_SPACE &&
-        controllerState.canJump &&
-        controllerState.isGrounded
+        controllerState!.canJump &&
+        controllerState!.isGrounded
       ) {
-        controllerState.velocity.y = jumpForce;
-        controllerState.isGrounded = false;
-        controllerState.canJump = false;
+        controllerState!.velocity.y = jumpForce;
+        controllerState!.isGrounded = false;
+        controllerState!.canJump = false;
       }
-      // Debug: press P to teleport to splat center
       if (e.key === pc.KEY_P) {
         if (splatCenterEstimate) {
           const center = splatCenterEstimate;
@@ -448,7 +403,7 @@ export default function App() {
             center.z + 5
           );
           teleportTo(playerPos);
-          cameraEntity.lookAt(center.x, center.y, center.z);
+          cameraEntity!.lookAt(center.x, center.y, center.z);
           console.log("Teleported to splat center:", playerPos);
         } else {
           console.log("Splat not loaded yet");
@@ -456,47 +411,43 @@ export default function App() {
       }
     };
 
-    // Key up handler
     eventHandlers.keyup = (e) => {
-      if (e.key === pc.KEY_W) controllerState.forward = false;
-      if (e.key === pc.KEY_S) controllerState.backward = false;
-      if (e.key === pc.KEY_A) controllerState.left = false;
-      if (e.key === pc.KEY_D) controllerState.right = false;
-      if (e.key === pc.KEY_SHIFT) controllerState.sprint = false;
-      if (e.key === pc.KEY_SPACE) controllerState.canJump = true;
+      if (e.key === pc.KEY_W) controllerState!.forward = false;
+      if (e.key === pc.KEY_S) controllerState!.backward = false;
+      if (e.key === pc.KEY_A) controllerState!.left = false;
+      if (e.key === pc.KEY_D) controllerState!.right = false;
+      if (e.key === pc.KEY_SHIFT) controllerState!.sprint = false;
+      if (e.key === pc.KEY_SPACE) controllerState!.canJump = true;
     };
 
-    // Mouse down handler
-    eventHandlers.mousedown = () => app.mouse.enablePointerLock();
+    eventHandlers.mousedown = () => app!.mouse.enablePointerLock();
 
-    // Mouse move handler
     eventHandlers.mousemove = (e) => {
       if (document.pointerLockElement) {
-        controllerState.yaw -= e.dx * sensitivity;
-        controllerState.pitch -= e.dy * sensitivity; // Inverted for natural FPS feel
-        controllerState.pitch = Math.max(
+        controllerState!.yaw -= e.dx * sensitivity;
+        controllerState!.pitch -= e.dy * sensitivity;
+        controllerState!.pitch = Math.max(
           -89,
-          Math.min(89, controllerState.pitch)
+          Math.min(89, controllerState!.pitch)
         );
         const yawQ = new pc.Quat().setFromAxisAngle(
           pc.Vec3.UP,
-          controllerState.yaw
+          controllerState!.yaw
         );
         const pitchQ = new pc.Quat().setFromAxisAngle(
           pc.Vec3.RIGHT,
-          controllerState.pitch
+          controllerState!.pitch
         );
         yawQ.mul(pitchQ);
-        cameraEntity.setRotation(yawQ);
+        cameraEntity!.setRotation(yawQ);
       }
     };
 
-    // Update loop handler
     eventHandlers.update = (dt) => {
       dt = Math.min((performance.now() - lastTime) / 1000, 0.1);
       lastTime = performance.now();
 
-      const camRot = cameraEntity.getRotation();
+      const camRot = cameraEntity!.getRotation();
       const fwd = camRot.transformVector(new pc.Vec3(0, 0, -1));
       fwd.y = 0;
       fwd.normalize();
@@ -504,19 +455,17 @@ export default function App() {
       rgt.y = 0;
       rgt.normalize();
 
-      // Combine keyboard and touch input
       let moveX = 0;
       let moveZ = 0;
 
-      if (controllerState.forward) moveZ -= 1;
-      if (controllerState.backward) moveZ += 1;
-      if (controllerState.right) moveX += 1;
-      if (controllerState.left) moveX -= 1;
+      if (controllerState!.forward) moveZ -= 1;
+      if (controllerState!.backward) moveZ += 1;
+      if (controllerState!.right) moveX += 1;
+      if (controllerState!.left) moveX -= 1;
 
-      // Add touch input (overrides if active)
-      if (controllerState.touchForward !== 0 || controllerState.touchRight !== 0) {
-        moveZ = controllerState.touchForward;
-        moveX = controllerState.touchRight;
+      if (controllerState!.touchForward !== 0 || controllerState!.touchRight !== 0) {
+        moveZ = controllerState!.touchForward;
+        moveX = controllerState!.touchRight;
       }
 
       const move = new pc.Vec3();
@@ -524,47 +473,42 @@ export default function App() {
       if (moveX !== 0) move.add(rgt.clone().mulScalar(moveX));
       if (move.length() > 0) move.normalize();
 
-      const speed = controllerState.sprint ? sprintSpeed : walkSpeed;
-      controllerState.velocity.x = move.x * speed;
-      controllerState.velocity.z = move.z * speed;
+      const speed = controllerState!.sprint ? sprintSpeed : walkSpeed;
+      controllerState!.velocity.x = move.x * speed;
+      controllerState!.velocity.z = move.z * speed;
 
-      // Apply gravity
-      controllerState.velocity.y += gravity * dt;
+      controllerState!.velocity.y += gravity * dt;
 
-      // Update position
-      controllerState.position.x += controllerState.velocity.x * dt;
-      controllerState.position.y += controllerState.velocity.y * dt;
-      controllerState.position.z += controllerState.velocity.z * dt;
+      controllerState!.position.x += controllerState!.velocity.x * dt;
+      controllerState!.position.y += controllerState!.velocity.y * dt;
+      controllerState!.position.z += controllerState!.velocity.z * dt;
 
-      // Ground detection using raycast
       const grounded = checkGrounded();
 
-      if (grounded && controllerState.velocity.y <= 0) {
-        controllerState.position.y = Math.max(
-          controllerState.position.y,
+      if (grounded && controllerState!.velocity.y <= 0) {
+        controllerState!.position.y = Math.max(
+          controllerState!.position.y,
           playerHeight
         );
-        controllerState.velocity.y = 0;
-        controllerState.isGrounded = true;
+        controllerState!.velocity.y = 0;
+        controllerState!.isGrounded = true;
       } else if (!grounded) {
-        controllerState.isGrounded = false;
+        controllerState!.isGrounded = false;
       }
 
-      // Prevent falling through world (minimum Y)
-      if (controllerState.position.y < playerHeight) {
-        controllerState.position.y = playerHeight;
-        controllerState.velocity.y = 0;
-        controllerState.isGrounded = true;
+      if (controllerState!.position.y < playerHeight) {
+        controllerState!.position.y = playerHeight;
+        controllerState!.velocity.y = 0;
+        controllerState!.isGrounded = true;
       }
 
-      playerEntity.setPosition(controllerState.position);
+      playerEntity!.setPosition(controllerState!.position);
       hudRef.current = {
-        pos: controllerState.position.clone(),
-        grounded: controllerState.isGrounded,
+        pos: controllerState!.position.clone(),
+        grounded: controllerState!.isGrounded,
       };
     };
 
-    // Attach event listeners
     app.keyboard.on("keydown", eventHandlers.keydown);
     app.keyboard.on("keyup", eventHandlers.keyup);
     app.mouse.on("mousedown", eventHandlers.mousedown);
@@ -574,47 +518,25 @@ export default function App() {
 
     app.mouse.disableContextMenu();
 
-    // Store handlers reference for cleanup
-    app._fpsControllerHandlers = eventHandlers;
+    (app as unknown as Record<string, unknown>)._fpsControllerHandlers = eventHandlers;
   };
 
   const loadSplat = async () => {
     if (!app) return;
 
-    // Prefer the .ply scene if available; fallback to .sog on error
-    let sceneUrl = "/scene.ply";
-    let triedFallback = false;
-
-    // Before attempting to load the binary as a gsplat, check the server's Content-Type.
-    try {
-      const head = await fetch(sceneUrl, { method: "HEAD" });
-      const ct = head.headers.get("content-type") || "";
-      if (ct.includes("text/html")) {
-        console.warn(
-          "Dev server returned HTML for",
-          sceneUrl,
-          "content-type:",
-          ct
-        );
-        sceneUrl = "/scene.sog";
-      }
-    } catch (e) {
-      console.warn("HEAD request failed for", sceneUrl, e);
-    }
-
+    const sceneUrl = "/scene.sog";
     splatAsset = new pc.Asset("splat", "gsplat", { url: sceneUrl });
 
     splatAsset.on("load", () => {
       const splat = new pc.Entity("Splat");
       splat.addComponent("gsplat", { asset: splatAsset });
       splat.setEulerAngles(180, 0, 0);
-      app.root.addChild(splat);
+      app!.root.addChild(splat);
       splatEntityGlobal = splat;
 
-      // Keep player at origin position
       try {
         const playerStartPos = new pc.Vec3(0, 0.5, 0);
-        playerEntity.setPosition(playerStartPos);
+        playerEntity!.setPosition(playerStartPos);
 
         if (controllerState && controllerState.position) {
           controllerState.position.copy(playerStartPos);
@@ -637,58 +559,9 @@ export default function App() {
     });
 
     splatAsset.on("error", (err) => {
-      console.warn("Splat error:", err);
-      // If we tried .ply first and it failed, retry with .sog
-      if (!triedFallback && sceneUrl.endsWith(".ply")) {
-        triedFallback = true;
-        sceneUrl = "/scene.sog";
-        setText("Retrying with scene.sog...");
-        splatAsset = new pc.Asset("splat", "gsplat", { url: sceneUrl });
-
-        splatAsset.on("load", () => {
-          const splat = new pc.Entity("Splat");
-          splat.addComponent("gsplat", { asset: splatAsset });
-          splat.setEulerAngles(180, 0, 0);
-          app.root.addChild(splat);
-
-          try {
-            const playerStartPos = new pc.Vec3(0, 0.5, 0);
-            playerEntity.setPosition(playerStartPos);
-
-            if (controllerState && controllerState.position) {
-              controllerState.position.copy(playerStartPos);
-              controllerState.velocity.set(0, 0, 0);
-              controllerState.isGrounded = true;
-              controllerState.yaw = 0;
-              controllerState.pitch = 0;
-            }
-            hudRef.current = { pos: playerStartPos.clone(), grounded: true };
-            console.log("Player starting at origin (.sog):", playerStartPos);
-          } catch (e) {
-            console.warn("Failed to set player start position:", e);
-          }
-
-          console.log("Splat loaded (.sog fallback)!");
-          setProgress(100);
-          setText("Ready!");
-          setReady(true);
-        });
-
-        splatAsset.on("error", (err2) => {
-          console.warn("Splat error (ply):", err2);
-          setText("Splat error: " + err2);
-        });
-
-        splatAsset.on("progress", (p) => {
-          setProgress(60 + p * 35);
-        });
-
-        app.assets.add(splatAsset);
-        app.assets.load(splatAsset);
-        return;
-      }
-
-      setText("Splat error: " + err);
+      console.error("Splat load error:", err);
+      setText("Error: " + err);
+      setProgress(0);
     });
 
     splatAsset.on("progress", (p) => {
@@ -703,24 +576,69 @@ export default function App() {
     setStarted(true);
   };
 
-  // Before start - show splash screen
   if (!started) {
     return (
-      <div className="loading-overlay">
-        <h1>PlayCanvas Gaussian Splat</h1>
-        <div className="click-to-start" onClick={handleStart}>
-          <h2>Tap to Enter</h2>
-          <p>
-            {isMobile
-              ? "Joystick + Touch to Look"
-              : "WASD + Mouse + Space + Shift"}
+      <div className="splash-screen">
+        <div className="splash-bg">
+          <div className="splash-glow-1"></div>
+          <div className="splash-glow-2"></div>
+          <div className="splash-glow-3"></div>
+          <div className="splash-particles"></div>
+        </div>
+
+        <div className="splash-content">
+          <div className="splash-badge">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M12 3L2 12h3v9h6v-6h2v6h6v-9h3L12 3z"/>
+            </svg>
+            <span>Interactive 3D Experience</span>
+          </div>
+
+          <h1 className="splash-title">
+            Gaussian<br/>Splat Viewer
+          </h1>
+
+          <p className="splash-subtitle">
+            Explore photorealistic 3D scenes captured in stunning detail.
+            Move freely through space, discover every angle.
           </p>
+
+          <button className="splash-cta" onClick={handleStart}>
+            <span className="cta-text">Enter Experience</span>
+            <svg className="cta-arrow" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M5 12h14M12 5l7 7-7 7"/>
+            </svg>
+            <div className="cta-glow"></div>
+          </button>
+
+          <div className="splash-controls-hint">
+            <div className="hint-icon">
+              {isMobile ? (
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <rect x="5" y="2" width="14" height="20" rx="2"/>
+                  <line x1="12" y1="18" x2="12" y2="18"/>
+                </svg>
+              ) : (
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <rect x="2" y="4" width="20" height="16" rx="2"/>
+                  <path d="M8 10h.01M12 10h.01M16 10h.01M8 14h8"/>
+                </svg>
+              )}
+            </div>
+            <span className="hint-text">
+              {isMobile ? "Joystick to move · Touch to look" : "WASD to move · Mouse to look · Space to jump · Shift to sprint"}
+            </span>
+          </div>
+        </div>
+
+        <div className="splash-bottom">
+          <div className="splash-line"></div>
+          <span className="splash-tech">Powered by PlayCanvas</span>
         </div>
       </div>
     );
   }
 
-  // Canvas is ALWAYS rendered now
   return (
     <div
       className="canvas-container"
@@ -731,13 +649,11 @@ export default function App() {
         }
       }}
     >
-      {/* Canvas is always rendered */}
       <canvas
         ref={canvasRef}
         style={{ width: "100%", height: "100%", display: "block" }}
       />
 
-      {/* Loading overlay */}
       {!ready && (
         <div
           className="loading-overlay"
@@ -751,10 +667,8 @@ export default function App() {
         </div>
       )}
 
-      {/* Crosshair */}
       {isLocked && <div className="crosshair" />}
 
-      {/* HUD */}
       {isLocked && ready && (
         <div className="hud">
           <div className="hud-row">
@@ -774,7 +688,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Controls */}
       {ready && (
         <div className="controls-hint">
           <div className="controls-header">
@@ -830,7 +743,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Click to lock */}
       {isLocked && ready && (
         <div className="click-to-start" style={{ top: "20px", bottom: "auto" }}>
           <p>Press ESC to release mouse</p>
@@ -839,3 +751,5 @@ export default function App() {
     </div>
   );
 }
+
+export default App;

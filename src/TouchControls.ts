@@ -1,68 +1,90 @@
 /**
  * TouchControls - Improved Mobile touch input handler for PlayCanvas FPS
- * 
- * Features:
- * - Virtual joystick on left side for movement
- * - Touch drag on right side for camera look (simultaneous with joystick)
- * - Jump button
- * - Auto landscape rotation on mobile
  */
 
+interface TouchControlsOptions {
+  joystickRadius?: number;
+  joystickDeadzone?: number;
+  lookSensitivity?: number;
+}
+
+interface JoystickOutput {
+  x: number;
+  y: number;
+}
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+interface TouchData {
+  type: 'jump' | 'joystick' | 'look';
+  x: number;
+  y: number;
+}
+
+interface TouchControlsElements {
+  joystickContainer?: HTMLDivElement;
+  joystickBase?: HTMLDivElement;
+  joystickThumb?: HTMLDivElement;
+  jumpButton?: HTMLButtonElement;
+  lookZone?: HTMLDivElement;
+}
+
 export class TouchControls {
-  constructor(canvas, options = {}) {
+  canvas: HTMLCanvasElement;
+  joystickRadius: number;
+  joystickDeadzone: number;
+  lookSensitivity: number;
+
+  joystickActive: boolean = false;
+  joystickTouchId: number | null = null;
+  joystickStart: Point = { x: 0, y: 0 };
+  joystickCurrent: Point = { x: 0, y: 0 };
+  joystickOutput: JoystickOutput = { x: 0, y: 0 };
+
+  lookTouchId: number | null = null;
+  lookLastPos: Point = { x: 0, y: 0 };
+  lookDelta: JoystickOutput = { x: 0, y: 0 };
+  lookActive: boolean = false;
+
+  jumpPressed: boolean = false;
+  sprintPressed: boolean = false;
+
+  touches: Map<number, TouchData> = new Map();
+
+  joystickContainer: HTMLDivElement | null = null;
+  joystickThumb: HTMLDivElement | null = null;
+  joystickBase: HTMLDivElement | null = null;
+  jumpButton: HTMLButtonElement | null = null;
+
+  onJoystickMove: ((output: JoystickOutput) => void) | null = null;
+  onLook: ((delta: JoystickOutput) => void) | null = null;
+  onJump: ((pressed: boolean) => void) | null = null;
+  onSprint: ((pressed: boolean) => void) | null = null;
+
+  isMobile: boolean;
+  elements: TouchControlsElements = {};
+
+  constructor(canvas: HTMLCanvasElement, options: TouchControlsOptions = {}) {
     this.canvas = canvas;
     this.joystickRadius = options.joystickRadius || 70;
     this.joystickDeadzone = options.joystickDeadzone || 0.15;
     this.lookSensitivity = options.lookSensitivity || 0.4;
-    
-    // Joystick state
-    this.joystickActive = false;
-    this.joystickTouchId = null;
-    this.joystickStart = { x: 0, y: 0 };
-    this.joystickCurrent = { x: 0, y: 0 };
-    this.joystickOutput = { x: 0, y: 0 };
-    
-    // Look state - look is handled by ANY touch NOT on joystick or buttons
-    this.lookTouchId = null;
-    this.lookLastPos = { x: 0, y: 0 };
-    this.lookDelta = { x: 0, y: 0 };
-    this.lookActive = false;
-    
-    // Action state
-    this.jumpPressed = false;
-    this.sprintPressed = false;
-    
-    // Track all touches for multi-touch support
-    this.touches = new Map();
-    
-    // DOM elements
-    this.joystickContainer = null;
-    this.joystickThumb = null;
-    this.joystickBase = null;
-    this.jumpButton = null;
-    this.sprintButton = null;
-    
-    // Callbacks
-    this.onJoystickMove = null;
-    this.onLook = null;
-    this.onJump = null;
-    this.onSprint = null;
-    
+
     this.isMobile = this.detectMobile();
-    this.elements = {};
   }
 
-  detectMobile() {
+  detectMobile(): boolean {
     return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
            (navigator.maxTouchPoints > 0 && window.innerWidth < 1024);
   }
 
-  // Request fullscreen landscape orientation
-  async requestLandscape() {
+  async requestLandscape(): Promise<void> {
     if (!this.isMobile) return;
     
     try {
-      // Try to lock to landscape
       if (screen.orientation && screen.orientation.lock) {
         await screen.orientation.lock('landscape');
         console.log('[TouchControls] Screen locked to landscape');
@@ -75,8 +97,7 @@ export class TouchControls {
     }
   }
 
-  createUI() {
-    // Create joystick container (moves with thumb position)
+  createUI(): void {
     this.joystickContainer = document.createElement('div');
     this.joystickContainer.className = 'touch-joystick-container';
     this.joystickContainer.style.cssText = `
@@ -86,7 +107,6 @@ export class TouchControls {
       display: none;
     `;
 
-    // Create joystick base (static position)
     this.joystickBase = document.createElement('div');
     this.joystickBase.className = 'touch-joystick-base';
     this.joystickBase.style.cssText = `
@@ -103,7 +123,6 @@ export class TouchControls {
       -webkit-backdrop-filter: blur(4px);
     `;
 
-    // Create joystick thumb
     this.joystickThumb = document.createElement('div');
     this.joystickThumb.className = 'touch-joystick-thumb';
     this.joystickThumb.style.cssText = `
@@ -124,7 +143,6 @@ export class TouchControls {
     this.joystickBase.appendChild(this.joystickThumb);
     this.joystickContainer.appendChild(this.joystickBase);
 
-    // Create jump button
     this.jumpButton = document.createElement('button');
     this.jumpButton.className = 'touch-action-btn touch-jump-btn';
     this.jumpButton.innerHTML = `
@@ -152,7 +170,6 @@ export class TouchControls {
       box-shadow: 0 4px 20px rgba(123, 44, 191, 0.4);
     `;
 
-    // Create look zone indicator (full right half)
     const lookZone = document.createElement('div');
     lookZone.className = 'touch-look-zone';
     lookZone.style.cssText = `
@@ -167,54 +184,47 @@ export class TouchControls {
       display: none;
     `;
 
-    // Add to DOM
     document.body.appendChild(this.joystickContainer);
     document.body.appendChild(this.joystickBase);
     document.body.appendChild(this.jumpButton);
     document.body.appendChild(lookZone);
 
-    // Store references
     this.elements.joystickContainer = this.joystickContainer;
     this.elements.joystickBase = this.joystickBase;
     this.elements.joystickThumb = this.joystickThumb;
     this.elements.jumpButton = this.jumpButton;
     this.elements.lookZone = lookZone;
 
-    // Setup event listeners
     this.setupEventListeners();
   }
 
-  setupEventListeners() {
-    // Use document-level touch events for better multi-touch handling
+  setupEventListeners(): void {
     document.addEventListener('touchstart', (e) => this.onTouchStart(e), { passive: false });
     document.addEventListener('touchmove', (e) => this.onTouchMove(e), { passive: false });
     document.addEventListener('touchend', (e) => this.onTouchEnd(e), { passive: false });
     document.addEventListener('touchcancel', (e) => this.onTouchEnd(e), { passive: false });
   }
 
-  onTouchStart(e) {
+  onTouchStart(e: TouchEvent): void {
     e.preventDefault();
     
-    for (const touch of e.changedTouches) {
+    for (const touch of Array.from(e.changedTouches)) {
       const x = touch.clientX;
       const y = touch.clientY;
-      const jumpRect = this.jumpButton.getBoundingClientRect();
+      const jumpRect = this.jumpButton?.getBoundingClientRect();
 
-      // Check if touch is on jump button
-      if (this.isInsideRect(x, y, jumpRect)) {
+      if (jumpRect && this.isInsideRect(x, y, jumpRect)) {
         this.touches.set(touch.identifier, { type: 'jump', x, y });
         this.onJumpStart();
         continue;
       }
 
-      // Check if touch is on joystick area (left side of screen)
       if (x < window.innerWidth * 0.4 && this.joystickTouchId === null) {
         this.touches.set(touch.identifier, { type: 'joystick', x, y });
         this.startJoystick(touch);
         continue;
       }
 
-      // Otherwise, it's a look touch (right side of screen)
       if (this.lookTouchId === null) {
         this.touches.set(touch.identifier, { type: 'look', x, y });
         this.startLook(touch);
@@ -222,10 +232,10 @@ export class TouchControls {
     }
   }
 
-  onTouchMove(e) {
+  onTouchMove(e: TouchEvent): void {
     e.preventDefault();
 
-    for (const touch of e.changedTouches) {
+    for (const touch of Array.from(e.changedTouches)) {
       const touchData = this.touches.get(touch.identifier);
       if (!touchData) continue;
 
@@ -237,10 +247,10 @@ export class TouchControls {
     }
   }
 
-  onTouchEnd(e) {
+  onTouchEnd(e: TouchEvent): void {
     e.preventDefault();
 
-    for (const touch of e.changedTouches) {
+    for (const touch of Array.from(e.changedTouches)) {
       const touchData = this.touches.get(touch.identifier);
       if (!touchData) continue;
 
@@ -256,19 +266,19 @@ export class TouchControls {
     }
   }
 
-  isInsideRect(x, y, rect) {
+  isInsideRect(x: number, y: number, rect: DOMRect): boolean {
     return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
   }
 
-  // Joystick methods
-  startJoystick(touch) {
+  startJoystick(touch: Touch): void {
     this.joystickActive = true;
     this.joystickTouchId = touch.identifier;
     
-    // Position joystick base at touch point
-    this.joystickBase.style.left = `${touch.clientX - 70}px`;
-    this.joystickBase.style.bottom = 'auto';
-    this.joystickBase.style.top = `${touch.clientY - 70}px`;
+    if (this.joystickBase) {
+      this.joystickBase.style.left = `${touch.clientX - 70}px`;
+      this.joystickBase.style.bottom = 'auto';
+      this.joystickBase.style.top = `${touch.clientY - 70}px`;
+    }
     
     this.joystickStart = { x: touch.clientX, y: touch.clientY };
     this.joystickCurrent = { x: touch.clientX, y: touch.clientY };
@@ -276,26 +286,25 @@ export class TouchControls {
     this.updateJoystickVisual();
   }
 
-  updateJoystick(touch) {
+  updateJoystick(touch: Touch): void {
     this.joystickCurrent = { x: touch.clientX, y: touch.clientY };
     this.updateJoystickVisual();
     this.calculateJoystickOutput();
   }
 
-  endJoystick() {
+  endJoystick(): void {
     this.joystickActive = false;
     this.joystickTouchId = null;
     this.joystickOutput = { x: 0, y: 0 };
     
-    // Reset thumb position
-    this.joystickThumb.style.transform = 'translate(-50%, -50%)';
-    
-    if (this.onJoystickMove) {
-      this.onJoystickMove({ x: 0, y: 0 });
+    if (this.joystickThumb) {
+      this.joystickThumb.style.transform = 'translate(-50%, -50%)';
     }
+    
+    this.onJoystickMove?.({ x: 0, y: 0 });
   }
 
-  updateJoystickVisual() {
+  updateJoystickVisual(): void {
     if (!this.joystickThumb) return;
 
     const dx = this.joystickCurrent.x - this.joystickStart.x;
@@ -303,7 +312,6 @@ export class TouchControls {
     const distance = Math.sqrt(dx * dx + dy * dy);
     const maxDistance = this.joystickRadius;
 
-    // Clamp to radius
     let clampedX = dx;
     let clampedY = dy;
     if (distance > maxDistance) {
@@ -314,43 +322,37 @@ export class TouchControls {
     this.joystickThumb.style.transform = `translate(calc(-50% + ${clampedX}px), calc(-50% + ${clampedY}px))`;
   }
 
-  calculateJoystickOutput() {
+  calculateJoystickOutput(): void {
     const dx = this.joystickCurrent.x - this.joystickStart.x;
     const dy = this.joystickCurrent.y - this.joystickStart.y;
     const distance = Math.sqrt(dx * dx + dy * dy);
     const maxDistance = this.joystickRadius;
 
-    // Normalize to -1 to 1
     let normalizedX = dx / maxDistance;
     let normalizedY = dy / maxDistance;
 
-    // Clamp to unit circle
     const magnitude = Math.sqrt(normalizedX * normalizedX + normalizedY * normalizedY);
     if (magnitude > 1) {
       normalizedX /= magnitude;
       normalizedY /= magnitude;
     }
 
-    // Apply deadzone
     if (Math.abs(normalizedX) < this.joystickDeadzone) normalizedX = 0;
     if (Math.abs(normalizedY) < this.joystickDeadzone) normalizedY = 0;
 
     this.joystickOutput = { x: normalizedX, y: normalizedY };
 
-    if (this.onJoystickMove) {
-      this.onJoystickMove(this.joystickOutput);
-    }
+    this.onJoystickMove?.(this.joystickOutput);
   }
 
-  // Look methods
-  startLook(touch) {
+  startLook(touch: Touch): void {
     this.lookActive = true;
     this.lookTouchId = touch.identifier;
     this.lookLastPos = { x: touch.clientX, y: touch.clientY };
     this.lookDelta = { x: 0, y: 0 };
   }
 
-  updateLook(touch) {
+  updateLook(touch: Touch): void {
     const dx = touch.clientX - this.lookLastPos.x;
     const dy = touch.clientY - this.lookLastPos.y;
 
@@ -361,76 +363,59 @@ export class TouchControls {
 
     this.lookLastPos = { x: touch.clientX, y: touch.clientY };
 
-    if (this.onLook) {
-      this.onLook(this.lookDelta);
-    }
+    this.onLook?.(this.lookDelta);
   }
 
-  endLook() {
+  endLook(): void {
     this.lookActive = false;
     this.lookTouchId = null;
     this.lookDelta = { x: 0, y: 0 };
   }
 
-  // Button handlers
-  onJumpStart() {
+  onJumpStart(): void {
     this.jumpPressed = true;
-    this.jumpButton.style.transform = 'scale(0.9)';
-    this.jumpButton.style.background = 'rgba(123, 44, 191, 0.9)';
-    
-    if (this.onJump) {
-      this.onJump(true);
+    if (this.jumpButton) {
+      this.jumpButton.style.transform = 'scale(0.9)';
+      this.jumpButton.style.background = 'rgba(123, 44, 191, 0.9)';
     }
+    
+    this.onJump?.(true);
   }
 
-  onJumpEnd() {
+  onJumpEnd(): void {
     this.jumpPressed = false;
-    this.jumpButton.style.transform = 'scale(1)';
-    this.jumpButton.style.background = 'rgba(123, 44, 191, 0.6)';
-    
-    if (this.onJump) {
-      this.onJump(false);
+    if (this.jumpButton) {
+      this.jumpButton.style.transform = 'scale(1)';
+      this.jumpButton.style.background = 'rgba(123, 44, 191, 0.6)';
     }
+    
+    this.onJump?.(false);
   }
 
-  show() {
+  show(): void {
     if (this.isMobile) {
-      this.joystickBase.style.display = 'block';
-      this.jumpButton.style.display = 'flex';
-      this.jumpButton.style.alignItems = 'center';
-      this.jumpButton.style.justifyContent = 'center';
-      this.elements.lookZone.style.display = 'block';
+      if (this.joystickBase) this.joystickBase.style.display = 'block';
+      if (this.jumpButton) {
+        this.jumpButton.style.display = 'flex';
+        this.jumpButton.style.alignItems = 'center';
+        this.jumpButton.style.justifyContent = 'center';
+      }
+      if (this.elements.lookZone) this.elements.lookZone.style.display = 'block';
     }
   }
 
-  hide() {
-    if (this.joystickBase) {
-      this.joystickBase.style.display = 'none';
-    }
-    if (this.jumpButton) {
-      this.jumpButton.style.display = 'none';
-    }
-    if (this.elements.lookZone) {
-      this.elements.lookZone.style.display = 'none';
-    }
+  hide(): void {
+    if (this.joystickBase) this.joystickBase.style.display = 'none';
+    if (this.jumpButton) this.jumpButton.style.display = 'none';
+    if (this.elements.lookZone) this.elements.lookZone.style.display = 'none';
   }
 
-  destroy() {
-    // Remove DOM elements
-    if (this.joystickContainer) {
-      this.joystickContainer.remove();
-    }
-    if (this.joystickBase) {
-      this.joystickBase.remove();
-    }
-    if (this.jumpButton) {
-      this.jumpButton.remove();
-    }
-    if (this.elements.lookZone) {
-      this.elements.lookZone.remove();
-    }
+  destroy(): void {
+    if (this.joystickContainer) this.joystickContainer.remove();
+    if (this.joystickBase) this.joystickBase.remove();
+    if (this.jumpButton) this.jumpButton.remove();
+    if (this.elements.lookZone) this.elements.lookZone.remove();
     
-    // Remove event listeners
     document.removeEventListener('touchstart', this.onTouchStart);
     document.removeEventListener('touchmove', this.onTouchMove);
     document.removeEventListener('touchend', this.onTouchEnd);
