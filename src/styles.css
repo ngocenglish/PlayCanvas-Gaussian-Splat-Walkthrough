@@ -137,39 +137,75 @@ body {
   position: fixed;
   bottom: 20px;
   left: 20px;
-  background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(10px);
-  padding: 15px 20px;
-  border-radius: 8px;
+  background: rgba(10, 10, 20, 0.85);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  padding: 16px 20px;
+  border-radius: 12px;
   color: #fff;
   font-size: 0.8rem;
   z-index: 100;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  max-width: 200px;
+  border: 1px solid rgba(100, 100, 140, 0.2);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+  min-width: 180px;
 }
 
-.controls-hint h3 {
-  font-size: 0.75rem;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: rgba(255, 255, 255, 0.4);
-  margin-bottom: 10px;
-}
-
-.controls-hint p {
-  margin-bottom: 6px;
+.controls-header {
   display: flex;
   align-items: center;
   gap: 8px;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: rgba(0, 212, 255, 0.9);
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(100, 100, 140, 0.2);
 }
 
-.controls-hint kbd {
-  background: rgba(255, 255, 255, 0.1);
-  padding: 2px 6px;
-  border-radius: 3px;
-  font-family: monospace;
-  font-size: 0.75rem;
-  border: 1px solid rgba(255, 255, 255, 0.2);
+.controls-header svg {
+  opacity: 0.8;
+}
+
+.controls-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.control-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 0.78rem;
+}
+
+.control-keys {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.control-keys kbd {
+  background: rgba(255, 255, 255, 0.08);
+  padding: 4px 8px;
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  min-width: 28px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.control-icon {
+  font-size: 1rem;
+  width: 24px;
+  text-align: center;
+  flex-shrink: 0;
 }
 
 .click-to-start {
@@ -207,4 +243,245 @@ body {
 
 .velocity-warning {
   color: #ff6b6b;
+}
+
+/* ==================== MOBILE TOUCH CONTROLS ==================== */
+
+.touch-joystick-container {
+  position: fixed;
+  pointer-events: none;
+  z-index: 1000;
+  display: none;
+}
+
+.touch-joystick-base {
+  position: fixed;
+  bottom: 40px;
+  left: 40px;
+  width: 140px;
+  height: 140px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 3px solid rgba(0, 212, 255, 0.4);
+  border-radius: 50%;
+  touch-action: none;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: none;
+}
+
+.touch-joystick-thumb {
+  position: absolute;
+  width: 60px;
+  height: 60px;
+  background: radial-gradient(circle, rgba(0, 212, 255, 0.9) 0%, rgba(0, 150, 200, 0.7) 100%);
+  border: 3px solid rgba(0, 212, 255, 1);
+  border-radius: 50%;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  transition: transform 0.05s ease-out;
+  box-shadow: 
+    0 0 20px rgba(0, 212, 255, 0.6),
+    inset 0 0 15px rgba(255, 255, 255, 0.3);
+}
+
+.touch-look-zone {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: 50%;
+  height: 100%;
+  pointer-events: auto;
+  touch-action: none;
+  z-index: 998;
+  display: none;
+}
+
+.touch-action-btn {
+  position: fixed;
+  background: rgba(0, 0, 0, 0.5);
+  border: 2px solid;
+  border-radius: 50%;
+  color: white;
+  touch-action: none;
+  z-index: 1000;
+  display: none;
+  user-select: none;
+  -webkit-user-select: none;
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  transition: transform 0.1s ease, background 0.1s ease, border-color 0.1s ease;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+}
+
+.touch-action-btn:active {
+  transform: scale(0.9) !important;
+}
+
+.touch-jump-btn {
+  bottom: 40px;
+  right: 40px;
+  width: 80px;
+  height: 80px;
+  border-color: rgba(123, 44, 191, 1);
+  background: rgba(123, 44, 191, 0.6);
+}
+
+/* ==================== MOBILE RESPONSIVE UI ==================== */
+
+@media (max-width: 768px), (max-height: 500px) {
+  /* Scale down HUD */
+  .hud {
+    bottom: 10px;
+    right: 10px;
+    padding: 10px 15px;
+    font-size: 0.75rem;
+    max-width: 150px;
+  }
+
+  .hud-label {
+    min-width: 45px;
+    font-size: 0.7rem;
+  }
+
+  .hud-value {
+    font-size: 0.7rem;
+  }
+
+  /* Scale down controls hint */
+  .controls-hint {
+    bottom: 10px;
+    left: 10px;
+    padding: 10px 15px;
+    font-size: 0.7rem;
+    max-width: 140px;
+  }
+
+  .controls-hint h3 {
+    font-size: 0.65rem;
+  }
+
+  .controls-hint p {
+    margin-bottom: 4px;
+  }
+
+  .controls-hint kbd {
+    font-size: 0.65rem;
+    padding: 1px 4px;
+  }
+
+  /* Mobile mode indicator */
+  .mobile-mode-indicator {
+    position: fixed;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0, 212, 255, 0.2);
+    border: 1px solid rgba(0, 212, 255, 0.5);
+    padding: 8px 16px;
+    border-radius: 20px;
+    color: #00d4ff;
+    font-size: 0.75rem;
+    z-index: 1001;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    backdrop-filter: blur(5px);
+    -webkit-backdrop-filter: blur(5px);
+  }
+
+  .mobile-mode-indicator svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  /* Hide keyboard hints on mobile */
+  .controls-hint .desktop-only {
+    display: none;
+  }
+
+  /* Adjust loading overlay for mobile */
+  .loading-overlay h1 {
+    font-size: 1.5rem;
+  }
+
+  .click-to-start {
+    padding: 20px 30px;
+  }
+
+  .click-to-start h2 {
+    font-size: 1.2rem;
+  }
+
+  .loading-bar-container {
+    width: 200px;
+  }
+}
+
+/* Very small screens */
+@media (max-width: 400px) {
+  .touch-joystick-base {
+    width: 100px;
+    height: 100px;
+    bottom: 100px;
+    left: 20px;
+  }
+
+  .touch-joystick-thumb {
+    width: 40px;
+    height: 40px;
+  }
+
+  .touch-action-btn {
+    width: 60px;
+    height: 60px;
+    font-size: 24px;
+  }
+
+  .touch-jump-btn {
+    bottom: 20px;
+    right: 20px;
+  }
+
+  .touch-sprint-btn {
+    bottom: 20px;
+    right: 95px;
+  }
+
+  .hud {
+    padding: 8px 12px;
+    font-size: 0.7rem;
+  }
+
+  .controls-hint {
+    display: none !important;
+  }
+}
+
+/* Landscape orientation adjustments */
+@media (max-height: 500px) and (orientation: landscape) {
+  .touch-joystick-base {
+    bottom: auto;
+    top: 50%;
+    transform: translateY(-50%);
+    left: 30px;
+  }
+
+  .touch-action-btn {
+    bottom: 50%;
+    transform: translateY(50%);
+  }
+
+  .touch-jump-btn {
+    right: 30px;
+  }
+
+  .touch-sprint-btn {
+    right: 110px;
+  }
+}
+
+/* Touch device detection class */
+.touch-device .controls-hint {
+  display: none !important;
 }
