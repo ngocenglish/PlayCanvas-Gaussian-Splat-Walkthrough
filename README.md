@@ -1,88 +1,80 @@
 # PlayCanvas Gaussian Splat Walkthrough
 
-A React-based first-person walkthrough experience using PlayCanvas with Gaussian Splat rendering.
+A first-person walkthrough experience built with React + PlayCanvas, featuring Gaussian Splat rendering.
 
-## Architecture
+## Overview
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                      Scene World                            │
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│   ┌─────────────────────────────────────────────────────┐   │
-│   │          Gaussian Splat (scene.ply / scene.sog)     │   │
-│   │          • Render-only (no collision)              │   │
-│   │          • Baked-in colors, no lighting needed       │   │
-│   │          • Configurable rotation via setEulerAngles │   │
-│   └─────────────────────────────────────────────────────┘   │
-│                                                             │
-│   ┌─────────────────────────────────────────────────────┐   │
-│   │              Player (FPS Controller)                │   │
-│   │          • WASD Movement                           │   │
-│   │          • Mouse Look (Pointer Lock)                │   │
-│   │          • Jump (Space)                            │   │
-│   │          • Sprint (Shift)                           │   │
-│   │          • Simple ground detection (height check)  │   │
-│   └─────────────────────────────────────────────────────┘   │
-│                                                             │
-└─────────────────────────────────────────────────────────────┘
-```
-
-**Note:** Gaussian Splats are render-only. This application does NOT include a collision system for the splat geometry.
-
-## Project Structure
+Explore a 3D space captured using [Gaussian Splatting](https://repo-sam.inria.fr/fungraph/3d-gaussian-splatting/) technology. Navigate freely using keyboard (WASD) and mouse with full 360° scene exploration.
 
 ```
-src/
-├── main.jsx          # Entry point
-├── App.jsx           # Main application (all logic)
-└── styles.css        # UI styles
-public/
-├── scene.sog         # Gaussian splat file (SOG format) - Production
-└── scene.ply         # Gaussian splat file (PLY format) - Backup/Debug
+Scene
+├── Gaussian Splat entity    ← Render-only, no collision
+└── Player (FPS Controller)  ← WASD + Mouse Look + Jump + Sprint
 ```
 
-> **Format Recommendation:** Use `.sog` for production (smaller file size, faster loading). Keep `.ply` as backup for debugging if needed.
+> **Note:** Gaussian Splat is render-only — there is no collision system. The player can walk through all geometry.
 
-## Features
+## Quick Start
 
-### Gaussian Splat Rendering
-- Supports both `.sog` (production) and `.ply` (backup) formats
-- Automatic format detection and fallback
-- Configurable rotation for view correction
-
-### Player Controller (built-in)
-Settings are in `setupFPSController()` function in `App.jsx`:
-
-```javascript
-const walkSpeed = 5;        // Walk speed (units/sec)
-const sprintSpeed = 10;     // Sprint speed (units/sec)
-const jumpForce = 7;        // Jump force
-const gravity = -20;        // Gravity strength
-const sensitivity = 0.15;   // Mouse sensitivity
-const playerHeight = 0.5;   // Player eye height
+```bash
+npm install
+npm run dev
 ```
 
-### Camera Settings
-In `createPlayer()` function:
+Production build:
 
-```javascript
+```bash
+npm run build
+npm run preview
+```
+
+## Controls
+
+| Key | Action |
+|-----|--------|
+| W / A / S / D | Move forward/left/backward/right |
+| Mouse | Look around (click canvas to enable) |
+| Space | Jump |
+| Shift | Sprint |
+| P | Teleport to splat center (debug) |
+| ESC | Release mouse pointer |
+
+## Configuration
+
+### Player Controller
+
+In `setupFPSController()` — `App.tsx`:
+
+```typescript
+const walkSpeed    = 5;      // Walk speed (units/sec)
+const sprintSpeed  = 10;     // Sprint speed (units/sec)
+const jumpForce    = 7;       // Jump force
+const gravity      = -20;     // Gravity strength
+const sensitivity  = 0.15;   // Mouse sensitivity
+const playerHeight = 0.5;     // Player eye height
+```
+
+### Camera
+
+In `createPlayer()` — `App.tsx`:
+
+```typescript
 cameraEntity.addComponent("camera", {
-  fov: 75,                 // Field of view (degrees)
-  nearClip: 0.1,           // Near clip plane (meters)
-  farClip: 1000,           // Far clip plane (meters)
-  clearColor: new pc.Color(0.02, 0.04, 0.08),
+  fov:             75,                        // Field of view (degrees)
+  nearClip:        0.1,                      // Near clip plane (meters)
+  farClip:         1000,                     // Far clip plane (meters)
+  clearColor:      new pc.Color(0.02, 0.04, 0.08),
   gammaCorrection: pc.GAMMA_SRGB,
-  tonemap: pc.TONEMAP_FILMIC,
+  tonemap:         pc.TONEMAP_FILMIC,
 });
 ```
 
 ### Splat Rotation
-The splat entity rotation can be adjusted to correct view orientation:
 
-```javascript
-// In loadSplat() function
-splat.setEulerAngles(180, 0, 0);  // X, Y, Z rotation
+In `loadSplat()` — `App.tsx`:
+
+```typescript
+splat.setEulerAngles(180, 0, 0);  // (pitch, yaw, roll)
 ```
 
 | Value | Effect |
@@ -92,106 +84,102 @@ splat.setEulerAngles(180, 0, 0);  // X, Y, Z rotation
 | `180, 0, 0` | Flipped 180° |
 | `-90, 0, 0` | Bottom-up view |
 
-## Controls
+## Project Structure
 
-| Input | Action |
-|-------|--------|
-| W/A/S/D | Move forward/left/backward/right |
-| Mouse | Look around (after clicking canvas) |
-| Space | Jump |
-| Shift | Sprint |
-| P | Teleport to splat center (debug) |
-| ESC | Release mouse pointer |
-
-## Installation & Running
-
-```bash
-# Install dependencies
-npm install
-
-# Start development server
-npm run dev
-
-# Build for production
-npm run build
 ```
+src/
+├── main.tsx    # Entry point
+├── App.tsx     # All logic: PlayCanvas setup, player controller, splat loading
+└── styles.css  # HUD styling
+public/
+├── scene.sog  # Gaussian splat (SOG — compressed, production)
+└── scene.ply  # Gaussian splat (PLY — backup/debug)
+```
+
+> **Recommendation:** Use `.sog` for production (smaller file size, faster loading). Keep `.ply` as backup.
 
 ## How It Works
 
 ### 1. Initialization
 1. User clicks to start
-2. PlayCanvas application is created
-3. GSplatHandler is registered for `.ply`/`.sog` files
-4. Player entity with camera is created
-5. Splat file is loaded asynchronously
+2. Create PlayCanvas application
+3. Register GSplatHandler for `.ply` / `.sog` files
+4. Create player entity with camera
+5. Load splat file asynchronously
 
 ### 2. Player Movement
 - **Forward/Backward**: Uses camera's forward vector (Y-component removed for floor-locked movement)
 - **Strafing**: Uses camera's right vector
-- **Ground Detection**: Simple Y-position check (not raycasting)
-- **Gravity**: Applied every frame, velocity-based
+- **Ground Detection**: Simple Y-position check (no raycasting)
+- **Gravity**: Velocity-based, applied every frame
 
 ### 3. Mouse Look
 - Pointer Lock API for seamless FPS camera control
-- Yaw (Y-axis rotation) for left/right look
-- Pitch (X-axis rotation) for up/down look, clamped to ±89°
+- Yaw (Y-axis) for left/right look
+- Pitch (X-axis) for up/down look, clamped to ±89°
 
 ### 4. Splat Loading
 1. Try loading `scene.ply` first
 2. Check Content-Type to avoid Vite returning HTML
-3. Fall back to `scene.sog` if needed
-4. Apply rotation transform if needed
+3. Fallback to `scene.sog` if needed
+4. Apply rotation transform if configured
 5. Place player at origin
 
 ## Debug Features
 
-- **HUD Display**: Shows position (x, y, z) and grounded state
-- **Red Sphere Marker**: Placed at estimated splat center
-- **Press P**: Teleport to splat center
-- **Console Logs**: Splat loading status and errors
+| Feature | Description |
+|---------|-------------|
+| HUD | Displays position (x, y, z) and grounded state |
+| Red Marker | Sphere at estimated splat center |
+| P Key | Teleport to splat center |
+| Console | Splat loading status and errors |
 
 ## Limitations
 
-1. **No Collision**: Splat geometry has no collision - player passes through
-2. **Simple Ground Check**: Uses height comparison, not proper raycasting
-3. **No Wall Collision**: Player can walk through everything
-4. **No Gravity Physics**: Custom velocity-based physics instead of rigidbody
+1. **No Collision** — Splat geometry has no collision; player walks through everything
+2. **Simple Ground Check** — Uses Y-position comparison, not raycasting
+3. **No Wall Collision** — Player can pass through all objects
+4. **Custom Physics** — Velocity-based system, not rigidbody
 
 ## Troubleshooting
 
-### "Player falls through everything"
-This is expected - there is no collision system. Player uses simple height-based ground detection.
+### "Player falls through the floor"
+→ Expected behavior — no collision system exists.
 
 ### "Splat not loading"
-1. Ensure `scene.ply` or `scene.sog` is in the `public/` folder
+1. Verify `scene.ply` or `scene.sog` exists in `public/`
 2. Check browser console for CORS or parsing errors
 3. Try the alternate file format
 
 ### "Mouse look not working"
-1. Click on the canvas to enable pointer lock
+1. Click the canvas to enable pointer lock
 2. Press ESC to release pointer lock
 3. Some browsers block pointer lock in iframes
 
 ### "View is upside down"
-Adjust splat rotation in `loadSplat()`:
-```javascript
-splat.setEulerAngles(90, 0, 0);   // Try different values
+Adjust rotation in `loadSplat()`:
+```typescript
+splat.setEulerAngles(90, 0, 0);  // Try different values
 ```
 
-## Future Improvements
+## Appendix
 
-- Add collision system for splat geometry
-- Implement proper raycast-based ground detection
-- Add wall/object collision
-- Export FPS controller to separate module
-- Add teleportation targets
-- Add collision visualization
+### Dependencies
 
-## Dependencies
+| Package | Version | Purpose |
+|---------|---------|---------|
+| `playcanvas` | ^2.19.1 | 3D rendering engine |
+| `@playcanvas/react` | ^0.11.3 | React bindings for PlayCanvas |
+| `react` | ^18.2.0 | UI framework |
+| `vite` | ^5.2.0 | Build tool |
+| `tailwindcss` | ^4.3.0 | CSS utilities |
+| `typescript` | ^6.0.3 | Type safety |
 
-- `playcanvas` - 3D rendering engine (v1.74.x - stable for gsplat)
-- `@playcanvas/react` - React bindings for PlayCanvas (v0.11.x)
-- `react` - UI framework (v18.x)
-- `vite` - Build tool (v5.x)
+### Future Improvements
 
-> **Note:** PlayCanvas 2.x có known issue với Vite dev worker (`__publicField` error). Dùng 1.74.x để stability tốt nhất.
+- [ ] Collision system for splat geometry
+- [ ] Raycast-based ground detection
+- [ ] Wall / object collision
+- [ ] Extract FPS controller to separate module
+- [ ] Teleportation targets
+- [ ] Collision visualization
